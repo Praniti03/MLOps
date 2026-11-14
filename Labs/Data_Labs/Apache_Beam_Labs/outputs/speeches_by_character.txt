@@ -1,0 +1,20 @@
+  1. KING LEAR        187 speeches
+  2. KENT             127 speeches
+  3. GLOUCESTER       118 speeches
+  4. EDGAR             99 speeches
+  5. EDMUND            80 speeches
+  6. REGAN             73 speeches
+  7. Fool              58 speeches
+  8. ALBANY            58 speeches
+  9. GONERIL           54 speeches
+ 10. CORNWALL          54 speeches
+ 11. OSWALD            39 speeches
+ 12. Gentleman         35 speeches
+ 13. CORDELIA          32 speeches
+ 14. Old Man           10 speeches
+ 15. Doctor             8 speeches
+ 16. Messenger          7 speeches
+ 17. Knight             5 speeches
+ 18. KING OF FRANCE     5 speeches
+ 19. Captain            5 speeches
+ 20. CURAN              5 speeches
