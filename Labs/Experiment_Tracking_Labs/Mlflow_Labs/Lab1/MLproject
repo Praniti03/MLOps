@@ -1,0 +1,20 @@
+name: wine-quality-mlflow-lab
+
+# No environment section: run with `--env-manager local` to use the active .venv.
+entry_points:
+  train:
+    parameters:
+      model_type: {type: string, default: random_forest}
+      alpha: {type: float, default: 0.1}
+      l1_ratio: {type: float, default: 0.5}
+      n_estimators: {type: string, default: "200"}
+      max_depth: {type: string, default: "10"}
+      learning_rate: {type: float, default: 0.05}
+    command: >-
+      python train.py --model-type {model_type} --alpha {alpha} --l1-ratio {l1_ratio}
+      --n-estimators {n_estimators} --max-depth {max_depth} --learning-rate {learning_rate}
+
+  promote:
+    parameters:
+      min_improvement: {type: float, default: 0.005}
+    command: "python promote.py --min-improvement {min_improvement}"
