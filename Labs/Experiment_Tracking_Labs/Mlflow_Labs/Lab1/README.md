@@ -32,11 +32,13 @@ Supporting changes: three model types (ElasticNet, Random Forest, Gradient Boost
 
 | Tool | Version I used | Install |
 |------|----------------|---------|
-| Python | **3.12** (3.10–3.12 work) | https://www.python.org/downloads/ (Windows: tick **"Add python.exe to PATH"**) |
+| Python | **3.12** (tested with 3.12.2; 3.10–3.12 work) | https://www.python.org/downloads/ (Windows: tick **"Add python.exe to PATH"**) |
 | Git | 2.42+ | https://git-scm.com |
-| Python packages | `mlflow==2.17.2`, `scikit-learn==1.5.2`, `pandas==2.2.3`, `numpy==1.26.4`, `pytest==8.3.3` | from `requirements.txt` (step 3) |
+| Python packages | `mlflow==2.17.2`, `sqlalchemy==2.0.36`, `scikit-learn==1.5.2`, `pandas==2.2.3`, `numpy==1.26.4`, `pytest==8.3.3` | from `requirements.txt` (step 3) |
 
 No Docker and no cloud account are needed. Everything runs on your machine.
+
+`sqlalchemy` is pinned on purpose: MLflow 2.17 does not work with SQLAlchemy 2.1, which pip would otherwise install.
 
 ---
 
@@ -47,8 +49,8 @@ git clone https://github.com/Praniti03/MLOps.git
 cd MLOps/Labs/Experiment_Tracking_Labs/Mlflow_Labs/Lab1
 ```
 
-**Windows (Command Prompt):**
-```cmd
+**Windows (PowerShell or Command Prompt):**
+```powershell
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
@@ -82,37 +84,46 @@ Leave it running. It creates `mlflow.db` (runs and registry) and `mlartifacts/` 
 
 ### Step 2: Point Terminal 2 at the server
 
-**Windows:** `set MLFLOW_TRACKING_URI=http://127.0.0.1:5000`
-**Mac/Linux:** `export MLFLOW_TRACKING_URI=http://127.0.0.1:5000`
+Open a second terminal, `cd` into `Lab1`, activate the venv, then set the tracking URI. **The command depends on your shell:**
+
+| Shell | Command |
+|-------|---------|
+| Windows **PowerShell** (prompt starts with `PS`) | `$env:MLFLOW_TRACKING_URI = "http://127.0.0.1:5000"` |
+| Windows **Command Prompt** | `set MLFLOW_TRACKING_URI=http://127.0.0.1:5000` |
+| Mac/Linux | `export MLFLOW_TRACKING_URI=http://127.0.0.1:5000` |
+
+Check it with `echo $env:MLFLOW_TRACKING_URI` (PowerShell) or `echo %MLFLOW_TRACKING_URI%` (Command Prompt). In PowerShell, `set NAME=value` does **not** set an environment variable, so runs would silently go to a local `mlruns/` folder instead of the server.
 
 ### Step 3: Four releases through the promotion gate (Terminal 2)
 
-Each release is two Project runs: `train` (registers a new version as `@challenger`) and `promote` (decides whether it becomes `@champion`). The numbers below are approximate.
+Each release is two Project runs: `train` (registers a new version as `@challenger`) and `promote` (decides whether it becomes `@champion`). The **results are from my run** and are reproducible because the split and models use fixed seeds.
 
-| Release | Train command | Promote command | Expected decision |
-|---|---|---|---|
-| **1** | `mlflow run . -e train --env-manager local --experiment-name wine-quality-server -P model_type=elasticnet -P alpha=0.1` | `mlflow run . -e promote --env-manager local --experiment-name wine-quality-server` | **PROMOTED** v1 (no champion yet). RMSE ≈ 0.644 |
-| **2** | `mlflow run . -e train --env-manager local --experiment-name wine-quality-server -P model_type=random_forest -P n_estimators=200 -P max_depth=10` | same promote command | **PROMOTED** v2: RMSE ≈ 0.567 vs 0.644 |
-| **3** | `mlflow run . -e train --env-manager local --experiment-name wine-quality-server -P model_type=elasticnet -P alpha=1.0` | same promote command | **REJECTED** v3: RMSE ≈ 0.811 is worse. Champion stays v2 |
-| **4** | `mlflow run . -e train --env-manager local --experiment-name wine-quality-server -P model_type=random_forest -P n_estimators=300 -P max_depth=15` | first: `mlflow run . -e promote --env-manager local --experiment-name wine-quality-server -P min_improvement=0.02` | **REJECTED** v4: better by only ≈ 0.010, but 0.02 was required |
-| **4 (again)** | — | `mlflow run . -e promote --env-manager local --experiment-name wine-quality-server` (default margin 0.005) | **PROMOTED** v4: ≈ 0.557 vs 0.567 |
+| Release | Commands | Result from my run |
+|---|---|---|
+| **1** ElasticNet | `mlflow run . -e train --env-manager local --experiment-name wine-quality-server -P model_type=elasticnet -P alpha=0.1`<br>`mlflow run . -e promote --env-manager local --experiment-name wine-quality-server` | v1, test RMSE **0.6441**, R² 0.3651 → **PROMOTED** (no champion yet) |
+| **2** Random Forest | `mlflow run . -e train --env-manager local --experiment-name wine-quality-server -P model_type=random_forest -P n_estimators=200 -P max_depth=10`<br>then the same promote command | v2, RMSE **0.5673** vs 0.6441 (improvement +0.0768) → **PROMOTED** |
+| **3** weak ElasticNet | `mlflow run . -e train --env-manager local --experiment-name wine-quality-server -P model_type=elasticnet -P alpha=1.0`<br>then the same promote command | v3, RMSE **0.8107**, R² **−0.0056** (no better than guessing the mean) → **REJECTED**, champion stays v2 |
+| **4** bigger Random Forest | `mlflow run . -e train --env-manager local --experiment-name wine-quality-server -P model_type=random_forest -P n_estimators=300 -P max_depth=15`<br>`mlflow run . -e promote --env-manager local --experiment-name wine-quality-server -P min_improvement=0.02` | v4, RMSE **0.5570** vs 0.5673, improvement +0.0103 < 0.02 → **REJECTED** |
+| **4** again | `mlflow run . -e promote --env-manager local --experiment-name wine-quality-server` (default margin 0.005) | improvement +0.0103 ≥ 0.005 → **PROMOTED**, `@champion` is v4 |
 
-Each `train` run ends with, for example:
+Release 4 shows the margin gate: the same challenger is rejected or promoted depending only on the `min_improvement` Project parameter.
+
+A `train` run ends with:
 ```
 Trained random_forest {'n_estimators': 200, 'max_depth': 10}
-  train_rmse=0.2470  test_rmse=0.5673  test_r2=0.5076
+  train_rmse=0.2470  test_rmse=0.5673  test_r2=0.5075
 Registered WineQualityPyfunc version 2 -> @challenger
 ```
-Each `promote` run ends with, for example:
+A `promote` run ends with:
 ```
 Promotion check
-  challenger: v2  rmse=0.5673  r2=0.5076
-  champion:   v1  rmse=0.6441  r2=0.3653
+  challenger: v2  rmse=0.5673  r2=0.5075
+  champion:   v1  rmse=0.6441  r2=0.3651
   decision:   PROMOTED (RMSE 0.5673 vs champion 0.6441 (improvement +0.0768, required 0.005))
   @champion is now v2
 ```
 
-MLflow also prints its own `INFO` lines (for example `=== Run (ID '...') succeeded ===`). They are normal.
+MLflow also prints its own `INFO` lines (`View run ... at: http://127.0.0.1:5000/...`, `=== Run (ID '...') succeeded ===`) and two harmless warnings: a hint about **integer columns** in the schema (the `quality` column is a whole number) and a scikit-learn **`FutureWarning` about `squared`** from inside MLflow's evaluator.
 
 ### Step 4: Explore the results in the UI
 
@@ -127,11 +138,21 @@ Open **http://127.0.0.1:5000**:
 python predict.py
 python predict.py --output class
 ```
-The first prints continuous scores (e.g. `5.21`), the second prints rounded quality classes (e.g. `5`), from the same model.
+Output from my run (the v4 champion, first 5 test wines):
+```
+Predictions from models:/WineQualityPyfunc@champion:
+ actual_quality  predicted_score
+              6           5.3112
+              5           5.1642
+              6           5.4742
+              5           5.1837
+              6           5.9860
+```
+With `--output class` the same model returns `5, 5, 5, 5, 6`. The model is found by **alias**, so it always uses the current champion.
 
 ### Step 6: Serve the champion as a REST API (Terminal 3)
 
-Open a third terminal, `cd` to `Lab1`, activate the venv, set `MLFLOW_TRACKING_URI` (Step 2), then:
+Open a third terminal, `cd` to `Lab1`, activate the venv, set `MLFLOW_TRACKING_URI` as in Step 2, then:
 ```bash
 mlflow models serve -m "models:/WineQualityPyfunc@champion" --env-manager local -h 127.0.0.1 -p 5001
 ```
@@ -140,14 +161,19 @@ When it is ready, call it from Terminal 2:
 python predict.py --url http://127.0.0.1:5001/invocations
 python predict.py --url http://127.0.0.1:5001/invocations --output class
 ```
-The predictions match Step 5, now coming from the REST server. With **curl** (Windows Command Prompt):
+The predictions are **identical** to Step 5 (`5.3112, 5.1642, ...` and `5, 5, 5, 5, 6`), now coming from the REST server. The `--output class` call sends `"params": {"output": "class"}` in the request body.
+
+With **curl** from Windows Command Prompt (in PowerShell type `curl.exe` instead of `curl`):
 ```cmd
 curl -X POST http://127.0.0.1:5001/invocations -H "Content-Type: application/json" -d "{\"dataframe_split\": {\"columns\": [\"fixed acidity\",\"volatile acidity\",\"citric acid\",\"residual sugar\",\"chlorides\",\"free sulfur dioxide\",\"total sulfur dioxide\",\"density\",\"pH\",\"sulphates\",\"alcohol\"], \"data\": [[7.4,0.7,0.0,1.9,0.076,11.0,34.0,0.9978,3.51,0.56,9.4]]}, \"params\": {\"output\": \"class\"}}"
 ```
 Stop each server with **Ctrl+C**.
 
 ### Start over (optional)
-Stop the tracking server, then delete `mlflow.db` and `mlartifacts/` (Windows: `del mlflow.db` and `rmdir /s /q mlartifacts`).
+Stop the tracking server, then delete `mlflow.db` and `mlartifacts/`:
+- PowerShell: `Remove-Item -Recurse -Force mlflow.db, mlartifacts`
+- Command Prompt: `del mlflow.db` and `rmdir /s /q mlartifacts`
+- Mac/Linux: `rm -rf mlflow.db mlartifacts`
 
 ---
 
@@ -156,12 +182,13 @@ Stop the tracking server, then delete `mlflow.db` and `mlartifacts/` (Windows: `
 | Check | Expected |
 |---|---|
 | `python -m pytest -v` | **6 passed** |
-| After release 1 | `@champion` → v1 |
-| After release 2 | `@champion` → v2 (Random Forest) |
-| After release 3 | v3 **rejected**, `@champion` still v2 |
-| After release 4 with `min_improvement=0.02` | v4 **rejected** (not better *enough*) |
-| After release 4 with the default margin | `@champion` → v4 |
-| `predict.py` / REST server | the same predictions, as scores or classes |
+| After release 1 | `@champion` → v1 (RMSE 0.6441) |
+| After release 2 | `@champion` → v2 (RMSE 0.5673) |
+| After release 3 | v3 **rejected** (RMSE 0.8107), `@champion` still v2 |
+| After release 4 with `min_improvement=0.02` | v4 **rejected** (improvement 0.0103 < 0.02) |
+| After release 4 with the default margin | `@champion` → v4 (RMSE 0.5570) |
+| Model Registry | 4 versions; `validation_status` tags promoted / promoted / rejected / promoted; aliases `@champion` and `@challenger` on v4 |
+| `predict.py` and the REST server | identical predictions: `5.3112, 5.1642, 5.4742, 5.1837, 5.9860` (class: `5, 5, 5, 5, 6`) |
 
 ### Screenshots
 
@@ -190,6 +217,10 @@ Stop the tracking server, then delete `mlflow.db` and `mlartifacts/` (Windows: `
 | `ModuleNotFoundError: mlflow` | Activate the venv: `.venv\Scripts\activate` (Windows) or `source .venv/bin/activate`. |
 | `pip install` fails | Use Python 3.10–3.12; recreate `.venv` with that version. |
 | Port 5000 or 5001 already in use | Use another port, e.g. `--port 5050`, and update `MLFLOW_TRACKING_URI` / `--url` to match. (On macOS, AirPlay uses port 5000.) |
+| `cannot import name 'FallbackAsyncAdaptedQueuePool' from 'sqlalchemy.pool'` | SQLAlchemy 2.1 is too new for MLflow 2.17. Run `pip install "sqlalchemy==2.0.36"` (already pinned in `requirements.txt`). |
+| Runs don't appear in the UI / a `mlruns/` folder appears | `MLFLOW_TRACKING_URI` isn't set in this terminal. In PowerShell use `$env:MLFLOW_TRACKING_URI = "http://127.0.0.1:5000"` (not `set`). Delete the stray `mlruns/` folder and rerun. |
+| PowerShell prints many "is not recognized" errors | Text was pasted into the terminal (right-click pastes in PowerShell). Nothing was run; type `cls` and enter the command again. |
+| A `promotion-check` run shows **Failed** in the UI | It is left over from an attempt that stopped with an error. It doesn't affect later runs; you can tick it and click **Delete**. |
 | Version numbers differ from this README | You have versions from earlier attempts. Use "Start over" and repeat Step 3. |
 
 ---
